@@ -208,7 +208,7 @@ const server = http.createServer(async (req, res) => {
       touch(room);
       return send(res, 201, { state: publicState(room, player), token: player.token });
     }
-    const roomMatch = p.match(/^\/api\/rooms\/([A-Z2-9]+)(?:\/(ready|start|move|next|restart|end|pause|resume|leave|remove|captain|hint|vote))?$/);
+    const roomMatch = p.match(/^\/api\/rooms\/([A-Z2-9]+)(?:\/(ready|start|move|next|restart|end|pause|resume|leave|remove|captain|hint|vote|configure))?$/);
     if (req.method === 'GET' && roomMatch && !roomMatch[2]) {
       const room = rooms.get(roomMatch[1]);
       const player = requirePlayer(room, getToken(req, url));

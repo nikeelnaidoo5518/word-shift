@@ -225,7 +225,7 @@ async function request(url,options={}) {
       }
       return json(503,{error:'Could not find a free room code. Try again.'});
     }
-    const match=p.match(/^\/api\/rooms\/([A-HJ-NP-Z2-9]{5})(?:\/(join|ready|start|move|next|restart|end|pause|resume|leave|remove|captain|hint|vote))?$/);
+    const match=p.match(/^\/api\/rooms\/([A-HJ-NP-Z2-9]{5})(?:\/(join|ready|start|move|next|restart|end|pause|resume|leave|remove|captain|hint|vote|configure))?$/);
     if(!match)return json(404,{error:'Not found.'});
     const code=match[1],action=match[2],meta=await metadata(code);
     if(!action) {
@@ -243,7 +243,7 @@ async function request(url,options={}) {
       if(result.status>=400)return json(result.status,{error:result.error});
       return json(result.status,{state:view((await get(ref(db,path(code)+'/state'))).val()),token:uid});
     }
-    const input={id:id(),action,...(action==='hint'?{hintType:String(body.hintType || '').slice(0,8)}:{}),...(action==='vote'?{category:String(body.category || '').slice(0,16),pack:String(body.pack || '').slice(0,16)}:{}),version:body.version ?? -1,...(action==='move'?{word:String(body.word || '').slice(0,64)}:{}),...(action==='ready'?{ready:Boolean(body.ready)}:{}),...(['remove','captain'].includes(action)?{playerId:String(body.playerId || '').slice(0,128)}:{})};
+    const input={id:id(),action,...(action==='hint'?{hintType:String(body.hintType || '').slice(0,8)}:{}),...(['vote','configure'].includes(action)?{category:String(body.category || '').slice(0,16),pack:String(body.pack || '').slice(0,16)}:{}),version:body.version ?? -1,...(action==='move'?{word:String(body.word || '').slice(0,64)}:{}),...(action==='ready'?{ready:Boolean(body.ready)}:{}),...(['remove','captain'].includes(action)?{playerId:String(body.playerId || '').slice(0,128)}:{})};
     let result;
     if(meta.host===uid) {
       if(!host || host.code!==code)await startHost(code);

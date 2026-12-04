@@ -45,6 +45,7 @@ function publicState(room, player) {
     chaosEvent: room.chaosEvent || null,
     votes: room.votes || {},
     voteResult: room.voteResult || null,
+    nextPuzzle: room.nextPuzzle || null,
     rivalry: rivalry(room),
     replay: ['roundResults','complete','ended'].includes(room.phase)?room.roundReplay || null:null,
     summary: [...room.players,...(room.archivedPlayers || [])].map(p=>({id:p.id,name:p.name,avatar:p.avatar,score:p.score,removed:Boolean(p.removed),...(room.stats?.[p.id] || {valid:0,invalid:0,timeouts:0,longestStreak:0,roundWins:0}),hintsSpent:room.stats?.[p.id]?.hintsSpent || 0,badges:badgesFor(room,p.id)})),
@@ -89,6 +90,12 @@ function rivalry(room){
 }
 function applyVotes(room){
  if(room.customPuzzle || room.mode==='daily')return;
+ if(room.nextPuzzle){
+  const chosen=room.nextPuzzle,before=`${room.category}:${room.puzzlePack}`;
+  room.category=chosen.category;room.puzzlePack=chosen.pack;
+  if(room.round>0 && `${room.category}:${room.puzzlePack}`!==before)room.variedPuzzles=true;
+  room.voteResult={...chosen,count:0,source:'controller'};room.nextPuzzle=null;room.votes={};return;
+ }
  const votes=Object.entries(room.votes || {}).filter(([id])=>room.players.some(p=>p.id===id && !p.isBot)).map(([,v])=>v);
  const winner=(field,current)=>{const counts={};for(const vote of votes)counts[vote[field]]=(counts[vote[field]] || 0)+1;const high=Math.max(0,...Object.values(counts)),leaders=Object.keys(counts).filter(k=>counts[k]===high).sort();return leaders.includes(current)?current:leaders[0] || current;};
  if(votes.length){const before=`${room.category}:${room.puzzlePack}`;room.category=winner('category',room.category || 'all');room.puzzlePack=winner('pack',room.puzzlePack || 'original');if(room.round>0 && `${room.category}:${room.puzzlePack}`!==before)room.variedPuzzles=true;room.voteResult={category:room.category,pack:room.puzzlePack,count:votes.length};}room.votes={};
@@ -242,9 +249,20 @@ function action(room, player, action, body = {}) {
   player = room.players.find(p=>p.id===player?.id) || (room.display?.id===player?.id ? room.display : null);
   if (!player) return fail(403, 'Your seat is no longer in this game. Join another game.');
   if (!['end','pause','resume','leave','vote'].includes(action) && (action === 'move' || body.version !== undefined) && body.version !== room.version) return fail(409, 'The game changed. Your screen has been updated; try again.');
+  if(action==='configure'){
+    if(!canControl(room,player))return fail(403,'Only the TV or phone captain can change the category and difficulty.');
+    if(!['lobby','playing','paused','roundResults','complete'].includes(room.phase))return fail(409,'Create a new game to choose its category.');
+    if(room.customPuzzle || room.mode==='daily')return fail(409,room.mode==='daily'?'Daily Challenge uses a fixed puzzle. Choose another mode for categories.':'Custom puzzles use your chosen words. Choose Game puzzles for categories.');
+    if(!Object.hasOwn(engine.CATEGORIES,body.category) || !Object.hasOwn(engine.PUZZLE_PACKS,body.pack))return fail(400,'Choose a listed category and difficulty.');
+    room.nextPuzzle={category:body.category,pack:body.pack};room.votes={};
+    if(room.phase==='lobby'){room.category=body.category;room.puzzlePack=body.pack;}
+    room.lastMessage=`${engine.CATEGORIES[body.category]} selected for ${room.phase==='lobby'?'the first puzzle':room.phase==='complete' || room.round>=room.rounds?'the next match':'the next round'}.`;
+    touch(room);return success();
+  }
   if(action==='vote'){
     if(player.isDisplay || player.isBot)return fail(403,'Phone players vote for the next puzzle.');
     if(!['lobby','roundResults'].includes(room.phase) || room.customPuzzle || room.mode==='daily')return fail(409,'Voting opens in the lobby and between regular rounds.');
+    if(room.nextPuzzle)return fail(409,'The TV or captain has chosen the next puzzle. Voting reopens between later rounds.');
     if(!Object.hasOwn(engine.CATEGORIES,body.category) || !Object.hasOwn(engine.PUZZLE_PACKS,body.pack))return fail(400,'Choose a listed category and difficulty.');
     room.votes ||= {};room.votes[player.id]={category:body.category,pack:body.pack};room.lastMessage=`${player.name} voted for the next puzzle.`;touch(room);return success();
   }
@@ -256,7 +274,7 @@ function action(room, player, action, body = {}) {
     const s=stat(room,player);if((s.hintsSpent || 0)+cost>3)return fail(409,'Not enough hint points remain. Each player has three per match.');
     const route=engine.shortestPath(room.current,room.puzzle.target,room.used);if(!route || route.length<2)return fail(409,'No unused route remains from this word.');
     const word=route[1],index=[...word].findIndex((c,i)=>c!==room.current[i]);s.hintsSpent=(s.hintsSpent || 0)+cost;
-    room.hintsByPlayer ||= {};room.hintsByPlayer[player.id]={matchId:`${room.code}:${room.matchSerial || 0}`,round:room.round,from:room.current,index,word:cost===2?word:null,type:body.hintType};
+    room.hintsByPlayer ||= {};room.hintsByPlayer[player.id]={matchId:`${room.code}:${room.matchSerial || 0}`,round:room.round,from:room.current,index,letter:word[index],word:cost===2?word:null,type:body.hintType};
     room.lastMessage=`${player.name} used a hint.`;touch(room);return success();
   }
   if (action === 'ready') {
@@ -329,7 +347,7 @@ function action(room, player, action, body = {}) {
     const count=room.players.filter(p=>!p.isBot).length,mode=MODES[room.mode];
     if(count<mode.min || count>mode.max)return fail(409,'Too few players remain to replay. Create a new game.');
     room.stats={};room.variedPuzzles=false;room.badges={};room.hintsByPlayer={};room.matchSerial=(room.matchSerial || 0)+1;if(room.mode==='daily')room.dailyDate=new Date(now()).toISOString().slice(0,10);room.archivedPlayers=[];room.players.forEach(p => { p.score = 0; p.roundWins = 0; }); room.teamWins = { blue: 0, red: 0 };
-    room.championIds = []; room.championId = null; room.championTeam = null; room.round = 1; startRound(room); return success();
+    room.championIds = []; room.championId = null; room.championTeam = null; room.round = 0; applyVotes(room); room.round = 1; startRound(room); return success();
   }
   return fail(404, 'Unknown game action.');
 }

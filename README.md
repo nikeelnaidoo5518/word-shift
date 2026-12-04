@@ -72,7 +72,7 @@ Choose a mode on TV, then use the Create game options:
 - **Team huddle:** optionally give teammates ten discussion seconds before every turn clock starts. Moves/hints wait until it finishes. Pause/reload preserves both the discussion and turn time.
 - **Daily Challenge:** one phone player, one UTC-date puzzle identical across rooms. A deterministic 36-day deck changes the puzzle on consecutive days. Difficulty/category votes and custom overrides cannot change it. The TV remains display-only.
 
-**Hints:** each player has three hint points per match, shared across rounds. The active phone can highlight a letter for one point or reveal one valid unused next word for two. Suggestions still have a route to the target. Clues stay private to that phone, survive reloads and do not submit a word, pass a turn, add score or extend the clock. A new match resets the budget.
+**Hints:** each player has three hint points per match, shared across rounds. The active phone can see the exact letter change for one point, with its position selected and replacement highlighted on the alphabet. Reveal word costs two points and prepares a valid unused next word in the draft; the player still presses SHIFT. A saved word hint can be loaded again after reload without spending more points. Suggestions still have a route to the target. Clues stay private to that phone, survive reloads and do not submit a word, pass a turn, add score or extend the clock. A new match resets the budget.
 
 **Round vote:** phones can choose category and difficulty in the lobby or between ordinary rounds. Each phone may replace its single vote; both settings are tallied separately. Ties keep the current setting when tied, otherwise use alphabetical order. Starting/advancing consumes the votes. Daily/custom puzzles stay fixed. Leaving/removal removes a phone's vote.
 
@@ -95,3 +95,11 @@ Removed players cannot apply queued actions, and replay requires enough human pl
 GitHub Pages deployment waits for both Node tests and the complete isolated multiplayer/browser suite. The native APK is unchanged and loads the updated website.
 
 The Firebase SDK/tooling and affected transitive packages are updated. `npm --prefix online audit --omit=dev` checks production dependencies; the Node local-server runtime still has no npm dependencies. The remaining development-only CLI advisories are tracked in `REVIEW.md`.
+
+## 0.9.2 hints and category controls
+
+Open **Category & difficulty** in the lobby, round results or game menu. The TV and phone captain can edit both selectors and press Apply. Lobby changes affect the first puzzle. During a round, changes are saved for the next round without changing the current word, target, turn or deadline. A choice during the final round or after completion applies to the next match. Saved choices survive TV reload.
+
+An explicit TV/captain selection clears existing votes and takes priority for that puzzle. Phone voting reopens between later rounds once that selection is consumed. Daily Challenge and custom puzzles use fixed words; their screens explain how to choose a regular game with categories.
+
+Hints now give an actionable letter replacement, highlight the matching alphabet key, and show a separate clue panel. Reveal word prepares the draft without submitting it. Hint panels, load buttons and the updated instructions are checked on the existing TV sizes and 360–412-pixel phone layouts.

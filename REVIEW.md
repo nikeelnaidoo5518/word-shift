@@ -1,4 +1,4 @@
-# Reliability review — 0.9.1
+# Reliability review — 0.9.2
 
 The public GitHub Pages game and existing Firebase relay are live. The TV app opens it directly and stays display-only; phones take all player seats and turns.
 
@@ -40,3 +40,9 @@ Node regression coverage, deterministic browser response ordering, real Firebase
 The online relay also preserves oversized submissions for length validation rather than truncating them into valid eight-letter words. Room allocation retries only confirmed code collisions, preventing repeated allocations after network/host-start errors.
 
 Firebase is updated within major version 12 and the development CLI within major version 15. The lockfile includes patched WebSocket/cross-spawn dependencies, plus explicit gRPC 1.14.7 and tar 8.0.2 overrides for upstream constraints. Production dependency audit reports zero advisories; remaining moderate advisories are in development CLI dependencies and are not shipped in the game bundle. Those need upstream toolchain updates rather than an unsafe blanket downgrade.
+
+## 0.9.2 usability correction
+
+Letter hints previously identified only a position, and the TV could not change categories after room creation because the category screen only accepted phone votes. Letter hints now return a private replacement character, select that position and highlight the alphabet key. Word reveal fills the phone draft, with SHIFT still required. Clues have a dedicated panel rather than overwriting submission feedback. Recovered word hints can be loaded again without recharging.
+
+A shared, authorized configure action lets the TV/captain set category and difficulty after creation. Changes during play queue for the next puzzle/rematch and preserve the current ladder and deadline. Pending choices survive checkpoints and supersede votes for that puzzle. Ordinary phones retain voting in eligible phases; fixed Daily/custom puzzles show an explanation. Node/HTTP, real Firebase TV/phone, hint privacy, reload and layout tests cover these paths.

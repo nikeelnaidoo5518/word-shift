@@ -11,11 +11,41 @@ test('category endpoints are themed, dictionary-valid, equal-length and connecte
 });
 test('hint budgets are per player/match, private, legal and do not pass the turn or extend the clock',()=>{
  const g=game();g.rules.action(g.room,g.room.display,'start');const player=g.room.players[0],deadline=g.room.turnDeadline;
- let result=g.rules.action(g.room,player,'hint',{hintType:'letter',version:g.room.version});assert.equal(result.status,200);assert.equal(result.body.you.hintsRemaining,2);assert.equal(result.body.you.hint.word,null);assert.equal(result.body.you.hint.index,2);assert.equal(g.room.activeIndex,0);assert.equal(g.room.turnDeadline,deadline);
+ let result=g.rules.action(g.room,player,'hint',{hintType:'letter',version:g.room.version});assert.equal(result.status,200);assert.equal(result.body.you.hintsRemaining,2);assert.equal(result.body.you.hint.word,null);assert.equal(result.body.you.hint.index,2);assert.equal(result.body.you.hint.letter,'t');assert.equal(g.room.activeIndex,0);assert.equal(g.room.turnDeadline,deadline);
  result=g.rules.action(g.room,player,'hint',{hintType:'word',version:g.room.version});assert.equal(result.status,200);assert.equal(result.body.you.hintsRemaining,0);const word=result.body.you.hint.word;assert.equal(engine.changedPositions(g.room.current,word),1);assert.ok(!g.room.used.has(word));assert.ok(engine.shortestPath(word,g.room.puzzle.target,g.room.used));
  assert.equal(g.rules.publicState(g.room,g.room.players[1]).you.hint,null);assert.equal(g.rules.publicState(g.room,g.room.display).you.hint,null);assert.ok(!JSON.stringify(g.rules.publicState(g.room,null)).includes('"word":"'+word+'"'));
+ assert.ok(!JSON.stringify(g.rules.publicState(g.room,null)).includes('"letter":"t"'));
  assert.equal(g.rules.action(g.room,player,'hint',{hintType:'letter',version:g.room.version}).status,409);assert.equal(g.rules.action(g.room,g.room.players[1],'hint',{hintType:'letter',version:g.room.version}).status,403);
  assert.equal(move(g,word).status,200);assert.equal(g.rules.publicState(g.room,player).you.hint,null);
+});
+test('TV and captain can change categories after creation; direct choices supersede lobby votes',()=>{
+ const g=game();const options={category:'animals',pack:'beginner'};
+ assert.equal(g.rules.action(g.room,g.room.players[1],'configure',options).status,403);
+ assert.equal(g.rules.action(g.room,g.room.display,'configure',{category:'invalid',pack:'beginner'}).status,400);
+ g.rules.action(g.room,g.room.players[1],'vote',{category:'food',pack:'expert'});
+ assert.equal(g.rules.action(g.room,g.room.display,'configure',options).status,200);
+ assert.equal(g.room.category,'animals');assert.equal(g.room.puzzlePack,'beginner');assert.deepEqual(g.room.votes,{});
+ assert.equal(g.rules.action(g.room,g.room.players[1],'vote',{category:'food',pack:'expert'}).status,409);
+ g.rules.action(g.room,g.room.display,'start');assert.equal(g.room.category,'animals');assert.equal(g.room.current.length,3);assert.equal(g.room.nextPuzzle,null);
+});
+test('category changes during a round survive recovery and apply only to the next puzzle',()=>{
+ const g=game();g.rules.action(g.room,g.room.display,'start');
+ const snapshot={current:g.room.current,target:g.room.puzzle.target,deadline:g.room.turnDeadline,history:[...g.room.history],round:g.room.round};
+ const options={category:'food',pack:'expert'};
+ assert.equal(g.rules.action(g.room,g.room.players[0],'configure',options).status,200);
+ assert.deepEqual({current:g.room.current,target:g.room.puzzle.target,deadline:g.room.turnDeadline,history:g.room.history,round:g.room.round},snapshot);
+ const saved=JSON.parse(JSON.stringify({...g.room,used:[...g.room.used]}));Object.assign(g.room,saved,{used:new Set(saved.used)});
+ assert.deepEqual(g.rules.publicState(g.room,g.room.display).nextPuzzle,options);
+ for(const word of engine.shortestPath(g.room.current,g.room.puzzle.target).slice(1))move(g,word);
+ g.rules.action(g.room,g.room.display,'next');assert.equal(g.room.category,'food');assert.equal(g.room.current.length,5);assert.equal(g.room.variedPuzzles,true);assert.equal(g.room.nextPuzzle,null);
+});
+test('a completed match can use a new category on rematch; daily and custom puzzles explain their fixed words',()=>{
+ const g=game();g.rules.action(g.room,g.room.display,'start');g.room.phase='complete';
+ assert.equal(g.rules.action(g.room,g.room.display,'configure',{category:'sport',pack:'beginner'}).status,200);
+ g.rules.action(g.room,g.room.display,'restart');assert.equal(g.room.category,'sport');assert.equal(g.room.current.length,3);assert.equal(g.room.variedPuzzles,false);
+ for(const options of [{mode:'daily'},{puzzleSource:'custom',customStart:'dogs',customTarget:'cats'}]){
+  const fixed=game(options);assert.equal(fixed.rules.action(fixed.room,fixed.room.display,'configure',{category:'animals',pack:'beginner'}).status,409);
+ }
 });
 test('custom pairs are validated before creating a one-round match',()=>{
  for(const [a,b] of [['cat','cats'],['cats','cats'],['zzzz','cats'],['chair','table']])assert.throws(()=>engine.validateCustom(a,b));

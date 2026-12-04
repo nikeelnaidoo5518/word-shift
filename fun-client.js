@@ -15,23 +15,41 @@
     document.getElementById('matchFormat').options[0].textContent=daily?'Daily · 1 round':custom?'Custom · 1 round':'Standard';if(daily || custom)document.getElementById('matchFormat').value='standard';
     document.getElementById('puzzleSource').disabled=daily;
     for(const id of ['category','puzzlePack','matchFormat'])document.getElementById(id).disabled=daily || custom;
-    document.getElementById('customFields').hidden=!custom;document.getElementById('dailyNotice').hidden=!daily;
+    document.getElementById('customFields').hidden=!custom;document.getElementById('dailyNotice').hidden=!daily && !custom;
+    document.getElementById('dailyNotice').textContent=daily?'Daily Challenge has a fixed puzzle. Choose another mode for categories.':custom?'Custom words define this puzzle. Select Game puzzles to choose a category.':'';
     document.getElementById('teamTalkOption').hidden=selectedMode!=='teams';document.getElementById('teamDiscussion').disabled=selectedMode!=='teams';
   }
   function setupBody(){return {category:document.getElementById('category').value,matchFormat:document.getElementById('matchFormat').value,teamDiscussion:document.getElementById('teamDiscussion').checked && selectedMode==='teams',puzzleSource:document.getElementById('puzzleSource').value,customStart:document.getElementById('customStart').value,customTarget:document.getElementById('customTarget').value};}
   function renderHints(){
     const own=state?.you,active=Boolean(own?.isActive && !own.isDisplay && state.phase==='playing'),remaining=own?.hintsRemaining ?? Math.max(0,3-(own?.hintsSpent || 0));
     document.getElementById('hintControls').hidden=!active;
-    document.getElementById('hintBudget').textContent=`${remaining} hint ${remaining===1?'point':'points'}`;
+    document.getElementById('hintBudget').textContent=`${remaining}/3 points`;
+    document.getElementById('hintBudget').setAttribute('aria-label',`${remaining} of 3 hint points remaining this match`);
     document.getElementById('letterHintButton').disabled=!active || remaining<1 || requestBusy || reconnecting || discussionRemaining()>0;
     document.getElementById('wordHintButton').disabled=!active || remaining<2 || requestBusy || reconnecting || discussionRemaining()>0;
-    document.querySelectorAll('#letterPick button').forEach((button,index)=>button.classList.toggle('hinted',active && own?.hint?.index===index));
-    if(active && own.hint){document.getElementById('feedback').textContent=own.hint.word?`Hint: try ${own.hint.word.toUpperCase()}. Submit it to use your turn.`:`Hint: change letter ${own.hint.index+1}. Choose its replacement.`;document.getElementById('feedback').style.color='var(--gold)';}
+    const hint=active?own.hint:null,letter=hint?.letter || hint?.word?.[hint.index];
+    document.querySelectorAll('#letterPick button').forEach((button,index)=>button.classList.toggle('hinted',hint?.index===index));
+    document.querySelectorAll('#keyboard button').forEach(button=>button.classList.toggle('hint-key',Boolean(letter && button.textContent===letter.toUpperCase())));
+    document.getElementById('hintAdvice').hidden=!hint;
+    document.getElementById('draftHint').hidden=Boolean(hint);
+    const loaded=hint?.word && document.getElementById('answer').value===hint.word;
+    document.getElementById('loadHintWordButton').hidden=!hint?.word || loaded;
+    document.getElementById('loadHintWordButton').disabled=requestBusy || reconnecting || discussionRemaining()>0;
+    if(hint){
+      const change=letter?`${state.current[hint.index].toUpperCase()} → ${letter.toUpperCase()}`:`letter ${hint.index+1}`;
+      document.getElementById('hintInstruction').textContent=hint.word?`Suggested word: ${hint.word.toUpperCase()}`:`Letter ${hint.index+1}: change ${change}`;
+      document.getElementById('hintExplanation').textContent=hint.word?(loaded?`Only ${change} changes. Press SHIFT to submit.`:`Change ${change}. Load the word, then press SHIFT.`):letter?`Tap letter ${hint.index+1}, then the highlighted ${letter.toUpperCase()} key and SHIFT.`:'Select the highlighted letter and try a replacement.';
+    }
+  }
+  function loadHintWord(){
+    const hint=state?.you?.hint;
+    if(state?.phase!=='playing' || !state.you.isActive || !hint?.word || hint.from!==state.current || reconnecting || discussionRemaining()>0)return;
+    selectedLetter=hint.index;document.getElementById('answer').value=hint.word;renderPhone();renderHints();updateDraftPreview();
   }
   async function useHint(hintType){
-    if(!state || requestBusy || reconnecting || !state.you?.isActive || state.you.isDisplay)return;
+    if(state?.phase!=='playing' || requestBusy || reconnecting || !state.you?.isActive || state.you.isDisplay)return;
     requestBusy=true;renderHints();updateDraftPreview();
-    try{const next=await requestJson(`/api/rooms/${room}/hint`,{method:'POST',body:JSON.stringify({hintType,version:state.version})});updateState(next);}
+    try{const next=await requestJson(`/api/rooms/${room}/hint`,{method:'POST',body:JSON.stringify({hintType,version:state.version})});updateState(next);if(state?.you?.isActive && state.you.hint){selectedLetter=state.you.hint.index;renderPhone();if(hintType==='word')loadHintWord();}}
     catch(error){setFeedback(error.message);}
     finally{requestBusy=false;renderHints();updateDraftPreview();}
   }
@@ -47,12 +65,17 @@
     renderHints();
   }
   function renderVotes(){
-    const enabled=Boolean(state && ['lobby','roundResults'].includes(state.phase) && !['daily','custom'].includes(state.matchFormat));
-    const key=state?`${state.code}:${state.round}:${state.phase}`:'none';
-    if(voteFormKey!==key){voteFormKey=key;document.getElementById('voteCategory').value=state?.votes?.[state.you?.id]?.category || state?.category || 'all';document.getElementById('votePack').value=state?.votes?.[state.you?.id]?.pack || state?.puzzlePack || 'original';}
-    const button=document.getElementById('voteButton');button.disabled=!enabled || state.you?.isDisplay || requestBusy;button.textContent=state?.you?.isDisplay?'Players vote on phones':'Send vote';
-    for(const id of ['voteCategory','votePack'])document.getElementById(id).disabled=!enabled || state?.you?.isDisplay;
-    document.getElementById('voteHelp').textContent=enabled?'Vote for the next puzzle. The TV or captain starts/advances when the crew is ready.':'Voting opens in the lobby or between regular rounds. Daily and custom puzzles stay fixed.';
+    const control=Boolean(state?.you?.canControl),fixed=['daily','custom'].includes(state?.matchFormat),editable=Boolean(state && !fixed && ['lobby','playing','paused','roundResults','complete'].includes(state.phase));
+    const enabled=editable && ['lobby','roundResults'].includes(state.phase) && !state.nextPuzzle;
+    const key=state?`${state.code}:${state.round}:${state.phase}:${state.nextPuzzle?.category}:${state.nextPuzzle?.pack}`:'none';
+    if(voteFormKey!==key){voteFormKey=key;document.getElementById('voteCategory').value=state?.nextPuzzle?.category || state?.votes?.[state.you?.id]?.category || state?.category || 'all';document.getElementById('votePack').value=state?.nextPuzzle?.pack || state?.votes?.[state.you?.id]?.pack || state?.puzzlePack || 'original';}
+    const apply=document.getElementById('applyPuzzleButton');apply.hidden=!control;apply.disabled=!editable || requestBusy || reconnecting;
+    const timing=state?.phase==='lobby'?'the first puzzle':state?.phase==='complete' || state?.round>=state?.rounds?'the next match':'the next round';
+    apply.textContent=state?.phase==='lobby'?'Apply category':timing==='the next match'?'Apply to next match':'Apply to next round';
+    const button=document.getElementById('voteButton');button.hidden=Boolean(state?.you?.isDisplay);button.disabled=!enabled || requestBusy || reconnecting;button.textContent='Send vote';
+    for(const id of ['voteCategory','votePack'])document.getElementById(id).disabled=!(control?editable:enabled) || requestBusy || reconnecting;
+    document.getElementById('voteHelp').textContent=fixed?(state.matchFormat==='daily'?'Daily Challenge has a fixed puzzle. Choose another mode to use categories.':'Custom uses your own words. Choose Game puzzles when creating a room to use categories.'):!editable?'Create a game to choose its category and difficulty.':control?`Choose a category and difficulty, then Apply. Changes affect ${timing}; the current ladder stays the same.`:state.nextPuzzle?'The TV/captain has chosen the next puzzle. Voting reopens between later rounds.':enabled?'Vote for the next puzzle. The TV or captain starts/advances when the crew is ready.':'The TV or captain can change the next puzzle. Phone voting opens in the lobby and between rounds.';
+    document.getElementById('nextPuzzleInfo').textContent=state?.nextPuzzle?`Saved for ${timing}: ${categories[state.nextPuzzle.category]} · ${packs[state.nextPuzzle.pack]}`:state?`Current: ${state.categoryName || categories[state.category]} · ${packs[state.puzzlePack] || 'Classic sequence'}`:'';
     document.getElementById('voteTally').innerHTML=(state?.players || []).filter(p=>!p.isBot).map(p=>{const vote=state.votes?.[p.id];return `<div class="vote-row"><b>${clean(p.name)}</b><small>${vote?`${clean(categories[vote.category])} · ${clean(packs[vote.pack])}`:'Not voted yet'}</small></div>`;}).join('') || '<p>No phone players yet.</p>';
   }
   function showVoting(){voteReturn=document.querySelector('.screen.active')?.id || 'lobby';document.getElementById('voteMessage').textContent='';renderVotes();show('voting');}
@@ -60,6 +83,14 @@
   async function submitVote(){
     if(!state || requestBusy || state.you?.isDisplay)return;requestBusy=true;renderVotes();
     try{const next=await requestJson(`/api/rooms/${room}/vote`,{method:'POST',body:JSON.stringify({version:state.version,category:document.getElementById('voteCategory').value,pack:document.getElementById('votePack').value})});updateState(next);document.getElementById('voteMessage').textContent='Vote saved. You can change it before the next round.';}
+    catch(error){document.getElementById('voteMessage').textContent=error.message;}
+    finally{requestBusy=false;renderVotes();}
+  }
+  async function applyPuzzleOptions(){
+    if(!state?.you?.canControl || requestBusy || reconnecting)return;
+    const category=document.getElementById('voteCategory').value,pack=document.getElementById('votePack').value;
+    requestBusy=true;renderVotes();
+    try{const next=await requestJson(`/api/rooms/${room}/configure`,{method:'POST',body:JSON.stringify({version:state.version,category,pack})});updateState(next);document.getElementById('voteMessage').textContent=next.lastMessage;}
     catch(error){document.getElementById('voteMessage').textContent=error.message;}
     finally{requestBusy=false;renderVotes();}
   }
@@ -104,7 +135,7 @@
     clock();
   }
   globalThis.WordShiftFun={setupBody,update,phone:renderHints,clock,discussionRemaining,displayedTarget,saveRecords,readRecords};
-  Object.assign(window,{updateSetupOptions,useHint,showVoting,backFromVoting,submitVote,showReplay,backFromReplay,showRecords,backFromRecords});
+  Object.assign(window,{updateSetupOptions,useHint,loadHintWord,showVoting,backFromVoting,submitVote,applyPuzzleOptions,showReplay,backFromReplay,showRecords,backFromRecords});
   if(new URLSearchParams(location.search).has('join'))document.documentElement.classList.add('join-only');
   updateSetupOptions();if(state)update(state);
 })();
