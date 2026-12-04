@@ -7,12 +7,18 @@
     "test:firebase": "node test-firebase.mjs"
   },
   "dependencies": {
-    "firebase": "12.4.0"
+    "firebase": "12.19.0"
   },
   "devDependencies": {
-    "esbuild": "^0.25.0",
-    "firebase-tools": "15.36.0",
     "@firebase/rules-unit-testing": "^5.0.0",
+    "esbuild": "^0.25.0",
+    "firebase-tools": "15.38.1",
     "playwright": "^1.56.0"
+  },
+  "overrides": {
+    "@firebase/firestore": {
+      "@grpc/grpc-js": "1.14.7"
+    },
+    "tar": "8.0.2"
   }
 }

@@ -10,6 +10,7 @@ let state = null;
 let stream = null;
 let previousPhase = null;
 let localDeadline = 0;
+let serverClockOffset = 0;
 let selectedLetter = 0;
 let requestBusy = false;
 let previousScreen = 'home';
@@ -24,6 +25,11 @@ let reconnectProbe = false;
 let draftKey='', lastSoundKey='', warningKey='', summaryReturn='matchMenu', managerKey='';
 
 function show(id) {
+  if (state && ['lobby','intro','tv','phone'].includes(id) && state.phase !== 'lobby') {
+    const phaseScreen = {paused:'paused',roundResults:'results',complete:'victory',ended:'ended'}[state.phase];
+    if (phaseScreen) id = phaseScreen;
+    else if (id === 'lobby') id = state.you?.isDisplay || state.you?.isHost ? 'tv' : 'phone';
+  }
   if (id === 'phone' && state?.you?.isDisplay) id = 'tv';
   const active = screens.find(screen => screen.classList.contains('active'))?.id;
   if (id === 'settings' && active) previousScreen = active;
@@ -60,8 +66,10 @@ function setRoomError(message) {
 function sessionHeaders() {
   return token ? { 'x-player-token': token } : {};
 }
+function gameNow() { return globalThis.WordShiftOnline?.serverNow?.() ?? Date.now() + serverClockOffset; }
 
 async function requestJson(url, options = {}) {
+  const requestRoom=room,requestToken=token;
   const sendRequest = globalThis.WordShiftOnline?.enabled ? WordShiftOnline.request : fetch;
   const response = await sendRequest(url, {
     ...options,
@@ -69,7 +77,7 @@ async function requestJson(url, options = {}) {
   });
   const result = await response.json().catch(() => ({}));
   if (!response.ok) {
-    if (result.state) updateState(result.state);
+    if (result.state && room===requestRoom && token===requestToken) updateState(result.state);
     throw Object.assign(new Error(result.error || `Request failed (${response.status}).`), { status: response.status });
   }
   return result;
@@ -88,6 +96,10 @@ function loadSession() {
 }
 
 async function createRoom() {
+  if (requestBusy || state) return;
+  requestBusy = true;
+  const button = document.querySelector('#roomSetup .setup-row button');
+  button.disabled = true;
   setRoomError('');
   try {
     const name = document.getElementById('hostName').value.trim() || 'Host';
@@ -99,13 +111,18 @@ async function createRoom() {
     attachRoom(result.state);
     show('lobby');
   } catch (err) { setRoomError(err.message); }
+  finally { requestBusy = false; button.disabled = false; }
 }
 
 async function joinRoom() {
+  if (requestBusy || state) return;
   setRoomError('');
   const code = document.getElementById('joinCode').value.trim().toUpperCase();
   const name = document.getElementById('joinName').value.trim();
   if (!/^[A-HJ-NP-Z2-9]{5}$/.test(code)) { setRoomError('Enter the five-character room code.'); return; }
+  requestBusy = true;
+  const button = document.querySelector('#joinCode').parentElement.querySelector('button');
+  button.disabled = true;
   try {
     const result = await requestJson(`/api/rooms/${encodeURIComponent(code)}/join`, { method: 'POST', body: JSON.stringify({ name, avatar: avatars[Math.floor(Math.random() * avatars.length)] }) });
     room = result.state.code;
@@ -114,6 +131,7 @@ async function joinRoom() {
     attachRoom(result.state);
     show(result.state.phase === 'lobby' ? 'lobby' : 'phone');
   } catch (err) { setRoomError(err.message); }
+  finally { requestBusy = false; button.disabled = false; }
 }
 
 function attachRoom(initial) {
@@ -168,7 +186,8 @@ function updateState(next) {
   const auxiliary=['matchMenu','manage','summary','settings','how','voting','replay','records'].includes(document.querySelector('.screen.active')?.id);
   state = next;
   room = next.code;
-  localDeadline = next.turnDeadline && globalThis.WordShiftOnline?.serverNow ? Date.now()+Math.max(0,next.turnDeadline-WordShiftOnline.serverNow()) : Date.now()+(Number(next.secondsLeft || 0)+Number(next.discussionSeconds || 0))*1000;
+  if (Number.isFinite(next.serverNow) && !globalThis.WordShiftOnline?.enabled) serverClockOffset = next.serverNow - Date.now();
+  localDeadline = next.turnDeadline ? Date.now()+Math.max(0,next.turnDeadline-gameNow()) : Date.now()+(Number(next.secondsLeft || 0)+Number(next.discussionSeconds || 0))*1000;
   saveSession();
   if (next.phase === 'lobby') renderLobby();
   if (next.phase === 'playing') {
@@ -277,9 +296,9 @@ async function startOrReady() {
   requestBusy = true;
   try {
     if ((state.you.canControl ?? state.you.isHost) && (state.you.isDisplay || state.you.ready)) {
-      await requestJson(`/api/rooms/${room}/start`, { method: 'POST', body: JSON.stringify({ version: state.version }) });
+      updateState(await requestJson(`/api/rooms/${room}/start`, { method: 'POST', body: JSON.stringify({ version: state.version }) }));
     } else {
-      await requestJson(`/api/rooms/${room}/ready`, { method: 'POST', body: JSON.stringify({ ready: !state.you.ready, version: state.version }) });
+      updateState(await requestJson(`/api/rooms/${room}/ready`, { method: 'POST', body: JSON.stringify({ ready: !state.you.ready, version: state.version }) }));
     }
   } catch (err) { setRoomError(err.message); }
   finally { requestBusy = false; }
@@ -318,20 +337,20 @@ function renderGame() {
 function paintClock() {
   if (!state || state.phase !== 'playing') return;
   const seconds = Math.max(0, Math.ceil((localDeadline - Date.now()) / 1000));
-  if(seconds>0 && seconds<=5){const key=`${state.code}:${state.round}:${state.version}`;if(warningKey!==key){warningKey=key;globalThis.WordShiftMusic?.effect('warning');}}
+  if(seconds>0 && seconds<=5){const key=`${state.matchId || state.code}:${state.round}:${state.turnSerial ?? state.turnDeadline}`;if(warningKey!==key){warningKey=key;globalThis.WordShiftMusic?.effect('warning');}}
   document.getElementById('clock').textContent = seconds;
-  document.getElementById('bigTimer').style.setProperty('--progress', `${(seconds / state.timerSeconds) * 100}%`);
+  document.getElementById('bigTimer').style.setProperty('--progress', `${Math.min(100,(seconds / state.timerSeconds) * 100)}%`);
   const phoneClock = document.getElementById('phoneClock');
   if (phoneClock) phoneClock.textContent = `${seconds}s`;
   const progress = document.getElementById('phoneProgress');
-  if (progress) progress.style.width = `${(seconds / state.timerSeconds) * 100}%`;
+  if (progress) progress.style.width = `${Math.min(100,(seconds / state.timerSeconds) * 100)}%`;
   globalThis.WordShiftFun?.clock();
 }
 
 function renderPhone() {
   if (!state || state.phase !== 'playing' || state.you?.isDisplay) return;
   const mine = state.you?.isActive;
-  const key=`${state.code}:${state.round}:${state.current}:${state.activePlayerId}`;
+  const key=`${state.matchId || state.code}:${state.round}:${state.current}:${state.activePlayerId}:${state.turnSerial || 0}`;
   if(draftKey!==key){draftKey=key;selectedLetter=0;document.getElementById('answer').value=state.current;}
   document.getElementById('answer').maxLength = state.current.length;
   document.getElementById('phoneMoves').textContent = `Your moves: ${state.moveCounts?.[state.you?.id] || 0} · Round total: ${state.totalMoves || 0}`;
@@ -362,18 +381,17 @@ function typeKey(letter) {
 }
 
 async function submitWord() {
-  if (state?.you?.isDisplay || !state?.you?.isActive || requestBusy || reconnecting) return;
+  if (state?.phase !== 'playing' || state.you?.isDisplay || !state.you?.isActive || requestBusy || reconnecting) return;
   if(globalThis.WordShiftFun?.discussionRemaining()>0){setFeedback('Team huddle: discuss first, then submit.');return;}
   const input = document.getElementById('answer');
   const word = input.value.trim().toLowerCase();
   if (!word) { setFeedback('Enter a word to make your shift.'); return; }
   requestBusy = true;
+  updateDraftPreview();
   try {
-    await requestJson(`/api/rooms/${room}/move`, { method: 'POST', body: JSON.stringify({ word, version: state.version }) });
-    input.value = '';
-    selectedLetter = 0;
+    updateState(await requestJson(`/api/rooms/${room}/move`, { method: 'POST', body: JSON.stringify({ word, version: state.version }) }));
   } catch (err) { setFeedback(err.message); }
-  finally { requestBusy = false;globalThis.WordShiftFun?.phone(); }
+  finally { requestBusy = false;updateDraftPreview();globalThis.WordShiftFun?.phone(); }
 }
 
 function setFeedback(message) {
@@ -385,16 +403,16 @@ function setFeedback(message) {
 async function nextRound() {
   if (!(state?.you?.canControl ?? state?.you?.isHost) || requestBusy || reconnecting) return;
   requestBusy = true;
-  try { await requestJson(`/api/rooms/${room}/next`, { method: 'POST', body: JSON.stringify({ version: state.version }) }); }
+  try { updateState(await requestJson(`/api/rooms/${room}/next`, { method: 'POST', body: JSON.stringify({ version: state.version }) })); }
   catch (err) { setFeedback(err.message); }
   finally { requestBusy = false; }
 }
 
 async function playAgain() {
   if (reconnecting || requestBusy) return;
-  if (!(state?.you?.canControl ?? state?.you?.isHost)) { show('home'); return; }
+  if (!(state?.you?.canControl ?? state?.you?.isHost)) return;
   requestBusy = true;
-  try { await requestJson(`/api/rooms/${room}/restart`, { method: 'POST', body: JSON.stringify({ version: state.version }) }); }
+  try { updateState(await requestJson(`/api/rooms/${room}/restart`, { method: 'POST', body: JSON.stringify({ version: state.version }) })); }
   catch (err) { setRoomError(err.message); show('lobby'); }
   finally { requestBusy = false; }
 }
@@ -409,6 +427,10 @@ function renderResults() {
 }
 
 function renderVictory() {
+  const again = document.getElementById('playAgainButton');
+  const enough=state.players.filter(p=>!p.isBot).length>=state.minPlayers;
+  again.disabled = !(state.you?.canControl ?? state.you?.isHost) || !enough;
+  again.textContent = !enough ? 'Too few players to replay' : again.disabled ? 'Waiting for TV or captain' : 'Play again ↗';
   const summary=state.summary?.length?state.summary:state.players;
   const champion = summary.find(player => player.id === state.championId);
   const champions = (state.championIds || [state.championId]).map(id => summary.find(player => player.id === id)?.name).filter(Boolean);
@@ -508,6 +530,7 @@ async function returnToStart() {
   document.getElementById('lobbyLayout').style.display='none';
   setConnectionNotice('');setRoomError('');
   history.replaceState(null,'',location.pathname+(new URLSearchParams(location.search).get('tv')==='1'?'?tv=1':''));
+  document.documentElement.classList.remove('join-only');
   show('home');
 }
 Object.assign(window,{openMatchMenu,resumeMatch,backFromHelp,endMatch,returnToStart});
@@ -524,7 +547,7 @@ function updateDraftPreview() {
   const input=document.getElementById('answer'),word=input.value.toLowerCase();
   const changes=word.length===state.current.length?[...word].filter((c,i)=>c!==state.current[i]).length:0;
   const ready=word.length===state.current.length && changes===1;
-  document.getElementById('submitShift').disabled=!ready || !state.you?.isActive || reconnecting || requestBusy || (globalThis.WordShiftFun?.discussionRemaining() || 0)>0;
+  document.getElementById('submitShift').disabled=!ready || state.phase!=='playing' || !state.you?.isActive || reconnecting || requestBusy || (globalThis.WordShiftFun?.discussionRemaining() || 0)>0;
   input.classList.toggle('preview-ready',ready);
   document.getElementById('draftHint').textContent=ready?`${state.current.toUpperCase()} → ${word.toUpperCase()} · 1 letter changed`:'Select one letter, then choose its replacement.';
 }
@@ -558,9 +581,10 @@ function renderSummary() {
 }
 async function reconnectRoom() {
   if(!room || !token){if(!loadSession())return;}
+  const restoringRoom=room,restoringToken=token;
   setConnectionNotice('Reconnecting to your saved seat…');
-  try {const next=await requestJson(`/api/rooms/${room}`);attachRoom(next);}
-  catch(error){if(error.status===404)forgetExpiredRoom('This seat is no longer available. Join another game.');else setConnectionNotice('Still offline. Check your internet and keep the TV app open, then retry.');}
+  try {const next=await requestJson(`/api/rooms/${room}`);if(room===restoringRoom && token===restoringToken)attachRoom(next);}
+  catch(error){if(room!==restoringRoom || token!==restoringToken)return;if(error.status===404)forgetExpiredRoom('This seat is no longer available. Join another game.');else setConnectionNotice('Still offline. Check your internet and keep the TV app open, then retry.');}
 }
 function saveDisplaySettings() {
   const size=document.getElementById('textSize').value,margin=document.getElementById('screenMargin').value;

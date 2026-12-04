@@ -29,6 +29,7 @@ if (new URLSearchParams(location.search).get('tv') === '1') {
     return [...document.querySelectorAll('.screen.active button, .screen.active input, .screen.active select, .screen.active [tabindex="0"], .connection-notice:not([hidden]) button')]
       .filter(el => !el.disabled && el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden');
   }
+  const textEntry = el => el.tagName === 'INPUT' && !['checkbox','radio','button','submit'].includes(el.type);
   function focusDefault() {
     const items = controls();
     if (items.includes(document.activeElement)) return;
@@ -42,7 +43,7 @@ if (new URLSearchParams(location.search).get('tv') === '1') {
     if (!items.includes(document.activeElement)) focusDefault();
     const current = document.activeElement;
     if (key === 'Enter') {
-      if (current.tagName === 'INPUT') { current.focus(); return 'edit'; }
+      if (textEntry(current)) { current.focus(); return 'edit'; }
       if (current.tagName === 'SELECT') {
         current.selectedIndex = (current.selectedIndex + 1) % current.options.length;
         current.dispatchEvent(new Event('change', { bubbles: true }));
@@ -77,7 +78,7 @@ if (new URLSearchParams(location.search).get('tv') === '1') {
   };
   document.addEventListener('keydown', event => {
     // Native keyboards retain text editing; Android forwards remote input separately.
-    if (document.activeElement.tagName === 'INPUT') return;
+    if (textEntry(document.activeElement)) return;
     if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Enter'].includes(event.key)) {
       event.preventDefault(); window.wordShiftRemote(event.key);
     }

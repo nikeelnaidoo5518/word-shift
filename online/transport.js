@@ -212,10 +212,18 @@ async function request(url,options={}) {
         try {
           if((await get(ref(db,path(code)+'/host'))).exists())continue;
           await set(ref(db,path(code)),{host:uid,createdAt:now(),expiresAt:now()+TTL,state:publicRoom(room),members:{[uid]:profileWire({name:room.display?.name || room.players[0].name,avatar:room.display?.avatar || room.players[0].avatar},'host')},inputs:{[uid]:{id:'host',type:'word-shift/checkpoint',value:{checkpoint:checkpoint(room),controller:{id:tabId,heartbeatAt:now()}}}}});
-          await startHost(code);
-          return json(201,{state:view(publicRoom(host.room)),token:uid});
-        } catch(error) {if(attempt===7)throw error;}
+        } catch(error) {
+          // Retry only a confirmed code collision, never a network/host-start failure.
+          if(/permission.denied/i.test(error?.code || error?.message || '')) {
+            const owner=await get(ref(db,path(code)+'/host'));
+            if(owner.exists() && owner.val()!==uid)continue;
+          }
+          throw error;
+        }
+        await startHost(code);
+        return json(201,{state:view(publicRoom(host.room)),token:uid});
       }
+      return json(503,{error:'Could not find a free room code. Try again.'});
     }
     const match=p.match(/^\/api\/rooms\/([A-HJ-NP-Z2-9]{5})(?:\/(join|ready|start|move|next|restart|end|pause|resume|leave|remove|captain|hint|vote))?$/);
     if(!match)return json(404,{error:'Not found.'});
@@ -235,7 +243,7 @@ async function request(url,options={}) {
       if(result.status>=400)return json(result.status,{error:result.error});
       return json(result.status,{state:view((await get(ref(db,path(code)+'/state'))).val()),token:uid});
     }
-    const input={id:id(),action,...(action==='hint'?{hintType:String(body.hintType || '').slice(0,8)}:{}),...(action==='vote'?{category:String(body.category || '').slice(0,16),pack:String(body.pack || '').slice(0,16)}:{}),version:body.version ?? -1,...(action==='move'?{word:String(body.word || '').slice(0,8)}:{}),...(action==='ready'?{ready:Boolean(body.ready)}:{}),...(['remove','captain'].includes(action)?{playerId:String(body.playerId || '').slice(0,128)}:{})};
+    const input={id:id(),action,...(action==='hint'?{hintType:String(body.hintType || '').slice(0,8)}:{}),...(action==='vote'?{category:String(body.category || '').slice(0,16),pack:String(body.pack || '').slice(0,16)}:{}),version:body.version ?? -1,...(action==='move'?{word:String(body.word || '').slice(0,64)}:{}),...(action==='ready'?{ready:Boolean(body.ready)}:{}),...(['remove','captain'].includes(action)?{playerId:String(body.playerId || '').slice(0,128)}:{})};
     let result;
     if(meta.host===uid) {
       if(!host || host.code!==code)await startHost(code);

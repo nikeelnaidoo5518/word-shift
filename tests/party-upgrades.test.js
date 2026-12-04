@@ -27,6 +27,30 @@ test('leaving the active seat continues at the next player or ends if below mode
  const {room,rules}=fixture();rules.action(room,room.display,'start');rules.action(room,room.players[0],'leave');assert.equal(rules.activePlayer(room).id,'b');assert.equal(room.phase,'playing');
  rules.action(room,room.players[0],'leave');assert.equal(room.phase,'ended');assert.equal(room.turnDeadline,null);
 });
+test('departed players cannot send queued actions or remove another seat',()=>{
+ const {room,rules}=fixture();const departed=room.players[1];
+ assert.equal(rules.action(room,departed,'leave').status,200);
+ const version=room.version,remaining=room.players.map(p=>p.id);
+ for(const action of ['ready','vote','leave','start','hint']){
+  const result=rules.action(room,departed,action,{ready:true,category:'food',pack:'beginner'});
+  assert.equal(result.status,403);assert.equal(result.body.state.you,null);
+ }
+ assert.equal(room.version,version);assert.deepEqual(room.players.map(p=>p.id),remaining);assert.equal(room.votes?.[departed.id],undefined);
+});
+test('replay refuses undersized matches, including an empty daily room',()=>{
+ for(const [mode,count] of [['classic',2],['daily',1],['computer',1]]){
+  const {room,rules}=fixture(mode,count);room.phase='complete';
+  rules.action(room,room.players[0],'leave');const version=room.version;
+  assert.equal(rules.action(room,room.display,'restart').status,409);
+  assert.equal(room.phase,'complete');assert.equal(room.version,version);
+ }
+});
+test('turn identity survives pause/resume and changes even on a solo timeout',()=>{
+ const {room,rules}=fixture('daily',1);rules.action(room,room.display,'start');
+ const turn=room.turnSerial;rules.action(room,room.display,'pause');rules.action(room,room.display,'resume');
+ assert.equal(room.turnSerial,turn);rules.applyTimeout(room);assert.equal(room.turnSerial,turn+1);
+ assert.equal(rules.activePlayer(room).id,'a');assert.equal(room.current,room.puzzle.start);
+});
 test('match stats track valid, invalid, timeouts, own-turn streaks and round wins across rounds',()=>{
  const {room,rules,setNow}=fixture('headToHead',2);rules.action(room,room.display,'start');
  rules.action(room,room.players[0],'move',{word:'dots',version:room.version});rules.action(room,room.players[1],'move',{word:'zzzz',version:room.version});

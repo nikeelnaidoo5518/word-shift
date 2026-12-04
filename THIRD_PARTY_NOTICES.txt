@@ -274,7 +274,7 @@ Retrieved 2026-11-13; bundled unchanged as vendor/qrcodegen.js.
 
 
 --- Firebase online build dependencies ---
-Firebase JavaScript SDK 12.4.0 and @firebase components: Apache License 2.0.
+Firebase JavaScript SDK 12.19.0 and @firebase components: Apache License 2.0.
 Copyright notices are retained in the bundled online.js.
 Source: https://github.com/firebase/firebase-js-sdk
 

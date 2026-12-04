@@ -1,4 +1,4 @@
-# Reliability review — 0.5.0
+# Reliability review — 0.9.1
 
 The public GitHub Pages game and existing Firebase relay are live. The TV app opens it directly and stays display-only; phones take all player seats and turns.
 
@@ -28,3 +28,15 @@ New match stats persist independently of the bounded event log. Difficulty decks
 Shared-rule/HTTP tests cover solvable category endpoints, private hint budgets, custom validation before creation, quick/daily formats, concurrent phone votes, discussion timing, Chaos events, shortest replay, badges and new-match hint resets. Browser checks exercise TV/phone hint-budget recovery, hint privacy between phones, daily record deduplication, voting across word lengths, real huddle/reveal timing and score multipliers. Layout checks include setup, voting, replay, records, hint and event screens with the existing TV calibration options.
 
 Hint words live only in the host-private checkpoint and the intended player's private feedback. Public state contains usage counts, not current clues. Full shortest routes are withheld until the round ends. No production Firebase rules or other games' rooms need changing.
+
+## 0.9.1 review
+
+Fixed duplicate Create/Join requests, a response/event race that cleared the next phone draft, draft reset on solo timeouts, obsolete navigation after round transitions, late reconnects restoring a departed room, QR-only styling persisting on home, and guest rematch navigation. Stable turn identities retain drafts through pauses. Action responses also render directly rather than depending entirely on live-event delivery.
+
+Membership is checked again when a queued action executes, including when a player leaves while an HTTP body is arriving. Rematch validates the required human count before starting. Failed or untracked Daily Challenges cannot become daily bests. Local-server timestamps correct device-clock differences, the TV remote can toggle huddle checkboxes, and audio mute persists across visibility changes.
+
+Node regression coverage, deterministic browser response ordering, real Firebase sessions, and 29 TV scenes/3–8-letter phone controls cover these changes. Pages deployment now waits for the multiplayer checks as well as Node tests. Physical devices, non-Chromium browsers and the remaining production concerns above still require work.
+
+The online relay also preserves oversized submissions for length validation rather than truncating them into valid eight-letter words. Room allocation retries only confirmed code collisions, preventing repeated allocations after network/host-start errors.
+
+Firebase is updated within major version 12 and the development CLI within major version 15. The lockfile includes patched WebSocket/cross-spawn dependencies, plus explicit gRPC 1.14.7 and tar 8.0.2 overrides for upstream constraints. Production dependency audit reports zero advisories; remaining moderate advisories are in development CLI dependencies and are not shipped in the game bundle. Those need upstream toolchain updates rather than an unsafe blanket downgrade.

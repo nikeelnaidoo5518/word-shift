@@ -4,12 +4,9 @@ WORD SHIFT now supports the same architecture as SA Trivia: a static GitHub Page
 
 ## GitHub settings
 
-The owner approved public source. The connected GitHub app can publish code but receives HTTP 403 for repository administration. The owner must set:
+Public source and GitHub Pages using GitHub Actions are already enabled for this repository. Push to main or run **Publish online WORD SHIFT** under Actions. Its deployment waits for the Node tests and the reusable Firebase emulator/browser workflow, then publishes the production `dist/` artifact. The emulator build runs in a separate job so demo configuration cannot enter that artifact.
 
-1. Repository Settings → General → Danger Zone → Change visibility → Public.
-2. Settings → Pages → Build and deployment → Source → GitHub Actions.
-
-Then run **Publish online WORD SHIFT** under Actions, or push to main. Its workflow tests, builds and deploys `dist/`. Intended address: https://nikeelnaidoo5518.github.io/word-shift/ . Verify the deployment before distributing the TV APK, which opens this address automatically.
+Address: https://nikeelnaidoo5518.github.io/word-shift/ . Verify the deployment before distributing the TV APK, which opens this address automatically.
 
 ## Firebase compatibility
 

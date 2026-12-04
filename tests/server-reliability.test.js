@@ -65,6 +65,24 @@ test('cross-origin room creation and SSE access are rejected', async () => {
   const response=await fetch(`${base}/api/events?room=${data.code}&token=${data.token}`,{headers:{origin:'https://evil.example'}});
   assert.equal(response.status,403);assert.equal(streams.size,0);
 });
+test('a player who leaves while their request body arrives cannot vote from the old seat',async()=>{
+ const data=await create();
+ const joined=await post(`/api/rooms/${data.code}/join`,null,{name:'Departing'});
+ const guest=joined.body,room=rooms.get(data.code);
+ const body=Buffer.from(JSON.stringify({category:'food',pack:'beginner'}));
+ const received=new Promise(resolve=>{server.on('request',function observe(request){if(request.url===`/api/rooms/${data.code}/vote`){server.off('request',observe);resolve();}});});
+ let req;
+ const response=new Promise((resolve,reject)=>{
+  req=http.request(`${base}/api/rooms/${data.code}/vote`,{method:'POST',headers:{'x-player-token':guest.token,'content-length':body.length}},res=>{
+   let raw='';res.on('data',chunk=>{raw+=chunk;});res.on('end',()=>resolve({status:res.statusCode,body:JSON.parse(raw)}));
+  });req.on('error',reject);req.write(body.subarray(0,1));
+ });
+ await received;
+ assert.equal((await post(`/api/rooms/${data.code}/leave`,guest.token)).status,200);
+ req.end(body.subarray(1));const result=await response;
+ assert.ok([403,404].includes(result.status));assert.equal(room.votes?.[guest.state.you.id],undefined);
+ assert.equal(room.players.length,1);
+});
 
 test('room capacity is bounded without overwriting existing rooms', async () => {
   for(let i=0;i<LIMITS.rooms;i++)rooms.set(String(i),{code:String(i),phase:'lobby',lastActivityAt:Date.now()});

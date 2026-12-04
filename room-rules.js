@@ -20,6 +20,7 @@ function publicState(room, player) {
   const countdown = room.phase==='paused' ? Math.min(room.puzzle?.timerSeconds || 999,Math.ceil((room.pausedRemainingMs || 0)/1000)) : room.turnDeadline ? Math.max(0, Math.min(room.puzzle?.timerSeconds || 999,Math.ceil((room.turnDeadline - now()) / 1000))) : 0;
   return {
     code: room.code,
+    serverNow: now(),
     mode: room.mode,
     modeName: MODES[room.mode].name,
     minPlayers: MODES[room.mode].min,
@@ -36,8 +37,9 @@ function publicState(room, player) {
     matchId: `${room.code}:${room.matchSerial || 0}`,
     dailyDate: room.dailyDate || null,
     teamDiscussion: Boolean(room.teamDiscussion),
-    discussionSeconds: room.phase==='paused'?Math.ceil((room.pausedDiscussionMs || 0)/1000):Math.max(0,Math.ceil(((room.turnBeginsAt || 0)-now())/1000)),
+    discussionSeconds: room.phase==='paused'?Math.ceil((room.pausedDiscussionMs || 0)/1000):room.phase==='playing'?Math.max(0,Math.ceil(((room.turnBeginsAt || 0)-now())/1000)):0,
     turnBeginsAt: room.turnBeginsAt || null,
+    turnSerial: room.turnSerial || 0,
     targetRevealUntil: room.targetRevealUntil || null,
     targetHidden: hiddenTarget(room),
     chaosEvent: room.chaosEvent || null,
@@ -100,7 +102,7 @@ function configureRoom(room,options={}){
  room.rounds=['daily','custom'].includes(room.matchFormat)?1:room.matchFormat==='quick'?Math.min(3,MODES[room.mode].rounds):MODES[room.mode].rounds;
  return room;
 }
-function scheduleTurn(room){room.turnBeginsAt=now()+(room.teamDiscussion?10000:0);room.turnDeadline=room.turnBeginsAt+room.puzzle.timerSeconds*1000;}
+function scheduleTurn(room){room.turnSerial=(room.turnSerial || 0)+1;room.turnBeginsAt=now()+(room.teamDiscussion?10000:0);room.turnDeadline=room.turnBeginsAt+room.puzzle.timerSeconds*1000;}
 function captainId(room) { return room.display ? room.captainId || room.players.find(p=>!p.isBot)?.id || null : room.hostId; }
 function stat(room,player) {room.stats ||= {};return room.stats[player.id] ||= {valid:0,invalid:0,timeouts:0,streak:0,longestStreak:0,roundWins:0};}
 function canControl(room, player) { return Boolean(player && (player.id === room.hostId || (room.display && player.id === captainId(room)))); }
@@ -236,6 +238,9 @@ function acceptMove(room, player, word) {
 function action(room, player, action, body = {}) {
   const fail = (status, error) => ({ status, body: { error, state: publicState(room, player) } });
   const success = () => ({ status: 200, body: publicState(room, player) });
+  // Membership can change while an HTTP body or relay input is in flight.
+  player = room.players.find(p=>p.id===player?.id) || (room.display?.id===player?.id ? room.display : null);
+  if (!player) return fail(403, 'Your seat is no longer in this game. Join another game.');
   if (!['end','pause','resume','leave','vote'].includes(action) && (action === 'move' || body.version !== undefined) && body.version !== room.version) return fail(409, 'The game changed. Your screen has been updated; try again.');
   if(action==='vote'){
     if(player.isDisplay || player.isBot)return fail(403,'Phone players vote for the next puzzle.');
@@ -287,7 +292,7 @@ function action(room, player, action, body = {}) {
     if(room.captainId===target.id)room.captainId=null;
     if(room.phase==='lobby') {if(room.mode==='teams')room.players.forEach((p,i)=>{p.team=i%2?'red':'blue';});}
     else if(!['complete','ended'].includes(room.phase) && room.players.filter(p=>!p.isBot).length<MODES[room.mode].min) {room.phase='ended';room.turnDeadline=null;}
-    else if(room.players.length) {room.activeIndex=(room.activeIndex-(index<room.activeIndex?1:0))%room.players.length;if(wasActive && room.phase==='playing')room.turnDeadline=now()+room.puzzle.timerSeconds*1000;if(wasActive && room.phase==='paused')room.pausedRemainingMs=room.puzzle.timerSeconds*1000;}
+    else if(room.players.length) {room.activeIndex=(room.activeIndex-(index<room.activeIndex?1:0))%room.players.length;if(wasActive && room.phase==='playing')scheduleTurn(room);if(wasActive && room.phase==='paused'){room.turnSerial=(room.turnSerial || 0)+1;room.pausedDiscussionMs=room.teamDiscussion?10000:0;room.pausedRemainingMs=room.puzzle.timerSeconds*1000+room.pausedDiscussionMs;}}
     room.lastMessage=room.phase==='ended'?'Match ended: too few players remain.':`${target.name} left the game.`;touch(room);return success();
   }
   if (action === 'end') {
@@ -321,6 +326,8 @@ function action(room, player, action, body = {}) {
   if (action === 'next') { if (!nextRound(room)) return fail(409, 'There is no next round.'); return success(); }
   if (action === 'restart') {
     if (room.phase !== 'complete') return fail(409, 'Finish the current match first.');
+    const count=room.players.filter(p=>!p.isBot).length,mode=MODES[room.mode];
+    if(count<mode.min || count>mode.max)return fail(409,'Too few players remain to replay. Create a new game.');
     room.stats={};room.variedPuzzles=false;room.badges={};room.hintsByPlayer={};room.matchSerial=(room.matchSerial || 0)+1;if(room.mode==='daily')room.dailyDate=new Date(now()).toISOString().slice(0,10);room.archivedPlayers=[];room.players.forEach(p => { p.score = 0; p.roundWins = 0; }); room.teamWins = { blue: 0, red: 0 };
     room.championIds = []; room.championId = null; room.championTeam = null; room.round = 1; startRound(room); return success();
   }

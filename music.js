@@ -20,7 +20,7 @@
     if(!context){context=new Audio();musicGain=context.createGain();effectsGain=context.createGain();musicGain.connect(context.destination);effectsGain.connect(context.destination);gains();}
     try{await context.resume();return true;}catch{return false;}
   }
-  function gains(){if(musicGain)musicGain.gain.value=.22*musicVolume/50;if(effectsGain)effectsGain.gain.value=.22*effectsVolume/50;}
+  function gains(){if(musicGain)musicGain.gain.value=enabled ? .22*musicVolume/50 : 0;if(effectsGain)effectsGain.gain.value=.22*effectsVolume/50;}
   function schedule(){
     if(!context || context.state!=='running')return;if(nextTime<context.currentTime)nextTime=context.currentTime+.04;
     while(nextTime<context.currentTime+.25){const step=beat%24,chord=chords[Math.floor(step/3)];note(melody[step],nextTime,.7,.18);if(step%3===0)note(chord[0],nextTime,.95,.15);else{note(chord[1],nextTime,.65,.065);note(chord[2],nextTime,.65,.065);}nextTime+=.6;beat++;}

@@ -1,7 +1,7 @@
 name: Firebase multiplayer checks
 on:
-  push:
-    branches: [main]
+  workflow_call:
+  pull_request:
     paths:
       - 'online/**'
       - 'firebase/**'
@@ -22,6 +22,7 @@ permissions:
 jobs:
   emulator:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

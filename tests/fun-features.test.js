@@ -42,6 +42,14 @@ test('team discussion protects ten seconds before every word turn, including acr
  const g=game({mode:'teams',teamDiscussion:true});g.rules.action(g.room,g.room.display,'start');assert.equal(g.rules.publicState(g.room,g.room.display).discussionSeconds,10);assert.equal(g.rules.publicState(g.room,g.room.display).secondsLeft,g.room.puzzle.timerSeconds);assert.equal(move(g,'dots').status,409);
  g.advance(3000);g.rules.action(g.room,g.room.display,'pause');g.advance(50000);g.rules.action(g.room,g.room.display,'resume');assert.equal(g.rules.publicState(g.room,g.room.display).discussionSeconds,7);g.advance(7000);assert.equal(move(g,'dots').status,200);assert.equal(g.rules.publicState(g.room,g.room.display).discussionSeconds,10);assert.equal(g.room.activeIndex,1);
 });
+test('state carries exact server time and stops reporting discussion after the match ends',()=>{
+ const g=game({mode:'teams',teamDiscussion:true});g.rules.action(g.room,g.room.display,'start');
+ g.advance(1250);const state=g.rules.publicState(g.room,g.room.display);
+ assert.equal(state.serverNow,Date.parse('2026-11-24T12:00:00Z')+1250);
+ assert.equal(state.turnDeadline-state.serverNow,48750);
+ assert.equal(state.discussionSeconds,9);
+ g.rules.action(g.room,g.room.display,'end');assert.equal(g.rules.publicState(g.room,g.room.display).discussionSeconds,0);
+});
 test('Party Chaos implements hidden targets and double points without changing valid shifts',()=>{
  const g=game({mode:'party'});g.rules.action(g.room,g.room.display,'start');for(const word of ['dots','cots','cats'])move(g,word);g.rules.action(g.room,g.room.display,'next');assert.equal(g.room.chaosEvent,'memory');g.advance(5001);assert.equal(g.rules.publicState(g.room,g.room.players[0]).target,'????');
  const path=engine.shortestPath(g.room.current,g.room.puzzle.target);for(const word of path.slice(1))move(g,word);assert.equal(g.rules.publicState(g.room,g.room.display).target,'warm');g.rules.action(g.room,g.room.display,'next');assert.equal(g.room.chaosEvent,'double');const player=g.rules.activePlayer(g.room),before=player.score,next=engine.shortestPath(g.room.current,g.room.puzzle.target)[1],matches=engine.targetMatches(next,g.room.puzzle.target)>engine.targetMatches(g.room.current,g.room.puzzle.target);move(g,next);assert.equal(player.score-before,(100+(matches?25:0))*2);

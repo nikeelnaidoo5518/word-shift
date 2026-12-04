@@ -9,6 +9,8 @@ concurrency:
   group: word-shift-pages
   cancel-in-progress: true
 jobs:
+  multiplayer:
+    uses: ./.github/workflows/firebase.yml
   build:
     runs-on: ubuntu-latest
     steps:
@@ -26,7 +28,7 @@ jobs:
         with:
           path: dist
   deploy:
-    needs: build
+    needs: [build, multiplayer]
     runs-on: ubuntu-latest
     permissions:
       pages: write

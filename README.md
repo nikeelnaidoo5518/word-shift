@@ -1,6 +1,6 @@
 # WORD SHIFT
 
-**Every Letter Counts.** A TV word-ladder game with phone controllers, five modes, and the original Desert Luxe design.
+**Every Letter Counts.** A TV word-ladder game with phone controllers, six modes, and the original Desert Luxe design.
 
 ## Online TV version
 
@@ -29,7 +29,7 @@ Install Node.js 20+, run `npm start`, and open the printed address. Phones use t
 - `npm test`: Node engine, shared game rules, room API, security limits, QR links, and recovery regression tests.
 - `npm run setup:online`: install the separate online development dependencies.
 - `npm run build:online`: generate `dist/` for GitHub Pages using public Firebase client identifiers.
-- `npm run test:firebase`: isolated demo Firebase Auth/database emulators, access-rule checks, separate browser sessions, all five modes, restoration and reconnect tests. Requires Java 21+ and Chromium/Playwright. No production Firebase records are used.
+- `npm run test:firebase`: isolated demo Firebase Auth/database emulators, access-rule checks, separate browser sessions, all six modes, restoration, reconnect, client regression and layout tests. Requires Java 21+ and Chromium/Playwright. No production Firebase records are used.
 
 Optional browser scripts in `scripts/` use separately installed Playwright (`PLAYWRIGHT_MODULE`, `BROWSER_EXECUTABLE`, `BASE_URL`). TV layout checks cover four viewport sizes; they do not replace physical-TV testing.
 
@@ -58,7 +58,7 @@ An original, softly synthesized classical-style waltz plays after a user interac
 - **Phone preview:** tap one letter and then a replacement. The input shows the proposed word before SHIFT; it cannot combine several letter changes. Full-word keyboard edits must also differ by exactly one letter. Dictionary and unused-word checks still happen on submission, and each submission still passes the turn.
 - **Audio:** original synthesized cues mark valid moves, the target and the final five seconds. Music and effects have separate saved volume settings. Phone audio defaults to muted; sound begins only after interaction. No recordings or external audio calls are used.
 - **Summary:** Menu → Match summary shows valid moves, submission accuracy, best streak across your own turns, round wins and timeouts. Stats span the match and retain departed players' results. A new match resets them.
-- **TV options:** saved Normal/Larger text and 4–6% screen margins, selectable with the remote. Automated Chromium checks cover 17 scenes, four TV resolutions and three calibration combinations, plus three phone sizes and 3/4/5-letter controls. Physical TV installation, vendor WebView/overscan, Safari and Firefox testing remain outstanding.
+- **TV options:** saved Normal/Larger text and 4–6% screen margins, selectable with the remote. Automated Chromium checks cover 29 scenes, four TV resolutions and three calibration combinations, plus three phone sizes and 3–8-letter controls. Physical TV installation, vendor WebView/overscan, Safari and Firefox testing remain outstanding.
 
 For focused emulator development checks, set `WORDSHIFT_TEST_FILE=online/upgrades-tests.mjs` before `npm run test:firebase`; CI runs the complete list by default. `node scripts/phone-layout.cjs` uses the same optional Playwright/BASE_URL variables as the TV checks.
 
@@ -85,3 +85,13 @@ Choose a mode on TV, then use the Create game options:
 **Personal records:** Menu → Personal records stores best score, fastest target, fewest ladder moves in a round you won, and badges on this browser/app. Records are grouped by mode, format, difficulty, category and huddle setting; changed votes use a voted-mix group. Daily bests favour no-hint runs, then fewer moves, then faster time. There is no global leaderboard or account sync. Clearing browser/app data clears records.
 
 The existing signed TV APK loads this web update; no signing-key change or new wrapper is needed. Reopen the TV app and refresh phone pages. Physical TV and Safari/Firefox testing remain outstanding.
+
+## 0.9.1 reliability fixes
+
+Repeated Create/Join taps now make one request. Phone drafts survive fast responses and pause/resume, and reset on a new turn even in solo play. Action responses update the screen directly when live events arrive late. Navigation returns to the current match phase; QR guests can return home and host another game. A late reconnect cannot reopen a game after leaving it.
+
+Removed players cannot apply queued actions, and replay requires enough human players for the selected mode. Guests remain on the results screen while waiting for the TV/captain. Daily bests require a reached target and a measured completion time. Local-server clocks account for device clock differences; TV OK toggles the huddle checkbox. Muted music stays muted when the tab resumes.
+
+GitHub Pages deployment waits for both Node tests and the complete isolated multiplayer/browser suite. The native APK is unchanged and loads the updated website.
+
+The Firebase SDK/tooling and affected transitive packages are updated. `npm --prefix online audit --omit=dev` checks production dependencies; the Node local-server runtime still has no npm dependencies. The remaining development-only CLI advisories are tracked in `REVIEW.md`.

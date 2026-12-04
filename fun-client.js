@@ -6,7 +6,7 @@
   let voteReturn='lobby',replayReturn='results',recordsReturn='home',voteFormKey='',recordError='',previousTalk=0;
   const recordKey='wordshift.personalRecords.v1';
   const clean=value=>escapeHtml(value ?? '');
-  const serverTime=()=>globalThis.WordShiftOnline?.serverNow?.() || Date.now();
+  const serverTime=()=>gameNow();
   function discussionRemaining(){if(!state || state.phase!=='playing')return 0;return Math.max(0,Math.ceil(((state.turnBeginsAt || 0)-serverTime())/1000));}
   function displayedTarget(){if(!state)return '';return state.targetHidden || (state.chaosEvent==='memory' && state.phase==='playing' && state.targetRevealUntil && serverTime()>=state.targetRevealUntil)?'?'.repeat(state.current.length):state.target;}
   function updateSetupOptions(){
@@ -79,7 +79,7 @@
     const data=readRecords(),match=`${next.matchId || next.code}:${next.you.id}`;if(data.seen.includes(match))return;
     const key=recordContext(next),old=data.entries[key] || {games:0,bestScore:0,badges:[],mode:next.modeName,pack:next.variedPuzzles?'Voted difficulties':packs[next.puzzlePack] || 'Classic',category:next.variedPuzzles?'Voted categories':next.categoryName || 'Any category',format:next.matchFormat || 'standard',date:next.dailyDate || null,ladder:next.matchFormat==='custom'?`${next.start.toUpperCase()} → ${next.target.toUpperCase()}`:null};
     old.games++;old.bestScore=Math.max(old.bestScore,own.score);old.fastestTargetMs=own.fastestTargetMs?Math.min(old.fastestTargetMs || Infinity,own.fastestTargetMs):old.fastestTargetMs || null;old.fewestMoves=own.fewestTargetMoves?Math.min(old.fewestMoves || Infinity,own.fewestTargetMoves):old.fewestMoves || null;old.badges=[...new Set([...old.badges,...(own.badges || [])])];old.updatedAt=Date.now();
-    if(next.dailyDate){const run={moves:own.valid,hints:own.hintsSpent || 0,ms:own.fastestTargetMs || next.replay?.elapsedMs || 0},prior=old.dailyBest;const better=!prior || (run.hints===0 && prior.hints>0) || ((run.hints===0)===(prior.hints===0) && (run.moves<prior.moves || run.moves===prior.moves && run.ms<prior.ms));if(better)old.dailyBest=run;}
+    if(next.dailyDate && next.replay?.winnerId===own.id && Number.isFinite(own.fastestTargetMs) && own.fastestTargetMs>0){const run={moves:own.valid,hints:own.hintsSpent || 0,ms:own.fastestTargetMs},prior=old.dailyBest;const better=!prior || (run.hints===0 && prior.hints>0) || ((run.hints===0)===(prior.hints===0) && (run.moves<prior.moves || run.moves===prior.moves && run.ms<prior.ms));if(better)old.dailyBest=run;}
     data.entries[key]=old;data.seen=[...data.seen,match].slice(-160);
     const entries=Object.entries(data.entries).sort((a,b)=>b[1].updatedAt-a[1].updatedAt).slice(0,80);data.entries=Object.fromEntries(entries);
     try{localStorage.setItem(recordKey,JSON.stringify(data));recordError='';}catch{recordError='This browser could not save records. Enable local storage to keep personal bests.';}
