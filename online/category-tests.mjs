@@ -23,7 +23,7 @@ async function choose(page,category,pack){
   await page.getByRole('button',{name:'Category & difficulty',exact:true}).click();
   await page.locator('#voteCategory').selectOption(category);await page.locator('#votePack').selectOption(pack);
   await page.locator('#applyPuzzleButton').click();
-  await page.waitForFunction(({category,pack})=>state.nextPuzzle?.category===category && state.nextPuzzle?.pack===pack,{category,pack});
+  await page.waitForFunction(({category,pack})=>!requestBusy && state.nextPuzzle?.category===category && state.nextPuzzle?.pack===pack,{category,pack});
 }
 try{
   tv=await page({width:1280,height:720});await tv.goto(base+'?tv=1');
@@ -35,7 +35,7 @@ try{
   await tv.evaluate(()=>{document.getElementById('voteCategory').focus();wordShiftRemote('ArrowRight');});
   assert.equal(await tv.locator('#voteCategory').inputValue(),'animals');
   await tv.locator('#votePack').selectOption('beginner');await tv.locator('#applyPuzzleButton').click();
-  await tv.waitForFunction(()=>state.category==='animals' && state.nextPuzzle?.category==='animals');
+  await tv.waitForFunction(()=>!requestBusy && state.category==='animals' && state.nextPuzzle?.category==='animals');
   await tv.reload();await tv.locator('#lobby.active').waitFor();assert.equal(await tv.evaluate(()=>state.nextPuzzle.pack),'beginner');
   for(const name of ['Category Captain','Category Guest']){
     const p=await page({width:390,height:844});phones.push(p);await p.goto(base+'?join='+code);
@@ -43,6 +43,7 @@ try{
     await p.getByRole('button',{name:'Tap when ready',exact:true}).click();
   }
   await tv.waitForFunction(()=>!document.getElementById('lobbyAction').disabled);await tv.locator('#lobbyAction').click();await tv.locator('#tv.active').waitFor();
+  for(const phone of phones)await phone.waitForFunction(()=>state.phase==='playing');
   assert.equal(await tv.evaluate(()=>state.category),'animals');assert.equal(await tv.evaluate(()=>state.current.length),3);
   const snapshot=await tv.evaluate(()=>({current:state.current,target:state.target,deadline:state.turnDeadline,round:state.round}));
   await choose(phones[0],'food','intermediate');
@@ -60,6 +61,9 @@ try{
   assert.equal(await tv.evaluate(()=>state.category),'sport');assert.equal(await tv.evaluate(()=>state.current.length),3);assert.equal(await tv.evaluate(()=>state.variedPuzzles),false);
   assert.deepEqual(errors,[]);
   console.log('PASS: TV remote category editing after creation, captain changes during play, private control permissions, queued settings/reload, next-round difficulty and rematch selection.');
+}catch(error){
+  for(const page of [tv,...phones].filter(Boolean))console.log('Category diagnostic',await page.evaluate(()=>({screen:document.querySelector('.screen.active')?.id,phase:state?.phase,category:state?.category,nextPuzzle:state?.nextPuzzle,canControl:state?.you?.canControl,message:document.getElementById('voteMessage').textContent,connection:document.getElementById('connectionText').textContent})).catch(()=>null));
+  throw error;
 }finally{
   if(tv && code)await tv.evaluate(code=>WordShiftOnline.closeOwnedRoom(code),code).catch(()=>{});
   await browser.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));
